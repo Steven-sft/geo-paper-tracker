@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .analysis import enrich, priority, verify_inference
-from .resources import resources
+from .resources import clean_links, resources
 from .reviews import apply_review
 from .sources import collect, CACHE, set_publication
 from .topics import classify, JOURNALS
@@ -57,6 +57,7 @@ def publish(papers, previous, health, start, now, fresh, path=INDEX):
         all_rows[doi] = {k: v for k, v in p.items() if not k.startswith("_")}
     for p in all_rows.values():
         set_publication(p)
+        clean_links(p)
         apply_review(p)
     rows = sorted(all_rows.values(), key=priority, reverse=True)
     data = dict(updated=now.isoformat(timespec="minutes"), start=start, health=health, added=fresh,

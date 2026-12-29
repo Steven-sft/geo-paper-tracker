@@ -16,21 +16,36 @@ HEADING = re.compile(r"^(?:availability of )?(?:data|code|software|data and code
 RESOURCE_KINDS = {"Dataset": "data", "Software": "code"}
 
 
+def valid_url(url):
+    """Drop malformed addresses, including truncated hostnames printed in papers."""
+    if not isinstance(url, str) or len(url) > 600 or re.search(r'[\s<>"\\]', url):
+        return False
+    try:
+        parts = urlparse(url)
+        host = parts.hostname or ""
+        if parts.scheme not in ("http", "https") or parts.username is not None or parts.password is not None:
+            return False
+        if not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}", host) or parts.port == 0:
+            return False
+        if host in ("doi.org", "dx.doi.org") and re.match(r"^/10\.(1038|1111|1073|1017|1002|1016|1126|1029|5194|1007|1088|3389|1371|1175|1093)/", parts.path):
+            return False
+    except ValueError:
+        return False
+    return url.rstrip("/") != "https://www.nature.com"
+
+
+def clean_links(paper):
+    if "links" in paper:
+        paper["links"] = [entry for entry in paper["links"] if valid_url(entry.get("url"))]
+
+
 def add(p, kind, url, source, label=""):
     url = url.strip().rstrip(".,;:]）")
     if DOI.fullmatch(url):
         url = "https://doi.org/" + url
-    try:
-        parts = urlparse(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or re.search(r"[\s<>\"\\]", url):
-            return
-        if parts.hostname in ("doi.org", "dx.doi.org") and re.match(r"^/10\.(1038|1111|1073|1017|1002|1016|1126|1029|5194|1007|1088|3389|1371|1175|1093)/", parts.path):
-            return
-    except ValueError:
+    if not valid_url(url):
         return
-    if url.rstrip("/") == "https://www.nature.com" or len(url) > 600:
-        return
-    if parts.hostname in ("github.com", "gitlab.com") and kind == "data":
+    if urlparse(url).hostname in ("github.com", "gitlab.com") and kind == "data":
         kind = "project"
     links = p.setdefault("links", [])
     for link in links:
