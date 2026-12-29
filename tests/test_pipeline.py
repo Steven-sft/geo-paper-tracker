@@ -11,7 +11,7 @@ import requests
 from tracker.__main__ import TZ, load_index, main, merge, publish
 from tracker.analysis import enrich, generate, risky, valid, verify_inference
 from tracker.sources import collect, crossref, plain, publication_date, set_publication
-from tracker.resources import add, extract
+from tracker.resources import add, clean_links, extract, valid_url
 from tracker.topics import classify
 
 DOI = "10.1038/s41467-026-12345-x"
@@ -101,7 +101,8 @@ class TestTracker(unittest.TestCase):
         self.assertEqual(len(list(crossref("2041-1723", DAY, DAY))), 2)
         self.assertEqual(get.call_args.args[1]["offset"], 1)
 
-    def test_three_sources_dedup_and_failure(self):
+    @patch("builtins.print")
+    def test_three_sources_dedup_and_failure(self, output):
         item = (DOI, DAY, "Satellite data", "abstract", "PMC1234", None)
         with patch("tracker.sources.crossref", return_value=[item]), \
              patch("tracker.sources.europe", return_value=[item]), \
@@ -170,6 +171,20 @@ class TestTracker(unittest.TestCase):
         self.assertEqual([(x["doi"], x["firstSeen"]) for x in data["papers"]], [(newer, tomorrow), (DOI, DAY)])
         self.assertTrue(all(p.get("analysis") for p in data["papers"]))
 
+    def test_resource_hostname(self):
+        p = {"links": [{"url": "https://github/author/project"}, {"url": "https://doi.org/10.5281/zenodo.123"}]}
+        clean_links(p)
+        self.assertEqual(p["links"], [{"url": "https://doi.org/10.5281/zenodo.123"}])
+        for link in ("https://github/user/code", "http://localhost/a", "https://example.org:abc/a"):
+            add(p, "code", link, "Test")
+        self.assertEqual(len(p["links"]), 1)
+
+    def test_units(self):
+        claims = dict(title="单位检查", summary="145亿吨", surprise="未说明")
+        self.assertTrue(risky("14.5 Gg yr −1", claims))
+        self.assertFalse(risky("14.5 Gg yr −1", dict(claims, summary="每年 14.5 Gg")))
+        self.assertTrue(risky("33.3 L kg −1", dict(claims, summary="产水33.3千克")))
+
     def test_review(self):
         obj = dict(title="研究", summary="减排幅度达79-89%", surprise="概率不同", relevant=True)
         self.assertTrue(risky("reduction with 79-89% probability", obj))
@@ -193,7 +208,7 @@ class TestTracker(unittest.TestCase):
             if "analysis" in row:
                 self.assertTrue(valid(dict(row["analysis"], relevant=True)))
             for r in row.get("links", []):
-                self.assertTrue(r["url"].startswith(("https://", "http://")))
+                self.assertTrue(valid_url(r["url"]))
 
 
 if __name__ == "__main__":
