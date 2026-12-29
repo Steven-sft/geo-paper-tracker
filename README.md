@@ -1,0 +1,76 @@
+# GeoScope 地研日报
+
+每天查找四本 Nature 子刊新发表的论文，给与地理研究相关的文章生成中文导读、延伸问题和复现建议。直接打开 [site/index.html](site/index.html) 即可阅读最新生成的本地版本。站点不需要后端。托管到 GitHub 时只部署 `site/`。
+
+## 每天怎么读
+
+- 在「方向相关」按 GIS、地球科学、测绘遥感、空间分析或城市与人地筛选。切换「四刊全部」可查漏。按下 `/` 聚焦搜索框，可输入 DOI、题名或中文关键词。
+- 在「数据与代码」查看作者给出的链接、下载步骤和可能的访问限制。点击文章，原文 DOI、反直觉之处、证据边界与复现步骤在同一页。
+- 勾选步骤，记笔记，点击「导出笔记」保存 Markdown。收藏、进度和笔记只存在当前浏览器。更换电脑、浏览器或网址时不会同步，清除浏览器数据前请先导出。
+- 点击顶部的检查时间，查看查询窗口、最新收录日期、各来源结果和失败状态。检查日、发表日和首次入库日各自独立。平台延迟收录或暂时无法访问时，当天可能没有新结果。
+
+## 部署到 GitHub
+
+在项目根目录运行。干净的 ZIP 解压目录会自动初始化本地 Git 仓库，已有仓库须位于 `main` 分支。首次发布会在当前登录账号下新建 **公开** 仓库 `geo-paper-tracker`，推送已提交的版本并启用 GitHub Pages。任何人都能访问站点和该仓库。代码不包括浏览器内的笔记与本地缓存。
+
+1. 准备 Git、Python 3.10 或更高版本和 [GitHub CLI](https://cli.github.com/)。本项目在已准备好便携版 CLI 的工作区也可直接使用。
+2. 在 Windows 双击 `发布到GitHub.cmd`，其他操作系统运行 `python scripts/publish.py`。登录或验证只在 GitHub 官方页面进行。仓库重名时脚本会停止，避免覆盖已有项目。
+3. 在 GitHub 仓库的 Actions 查看「每日采集与发布」。首次推送先发布随附索引，脚本再触发一次实时采集与模型验证。发布后自动从公网读取首页与索引，核对内容和发表日期，再打印网址。以后按北京时间每天 06:17 计划运行，任务可能排队。需要立即采集时，选择 Run workflow。勾选实时验证可在没有新论文时额外生成一篇测试导读，原有导读保持不变。
+
+已有独立仓库时也可直接将项目推到其默认分支，在 Settings → Pages → Build and deployment 把 Source 设为 GitHub Actions，在 Actions 里手动运行一次。工作流需要允许 Actions 写入默认分支的 `site/feed.js`。禁止直接推送的分支保护规则会阻止更新。参见 [GitHub Pages 工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)和[定时任务说明](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)。
+
+## 自动分析
+
+GitHub Actions 默认在临时 Linux 运行器上下载并运行 Ollama 和 `qwen3:4b`，无需额外模型密钥。每次最多生成 24 篇新的导读，优先近期论文，其余在下次回查时继续尝试。推理阶段约有 60 分钟预算。运行需要联网下载模型，并占用 Actions 资源。没有模型、超时或连续多次出错时仍可更新题录，保留已有解读。Actions 的日志与任务摘要可用于核对结果。
+
+可以在 Settings → Secrets and variables → Actions 中配置以下可选项。只在使用外部模型时，相关论文标题和公开摘要会发给所选的第三方接口。请核对供应商的收费和数据政策。
+
+| 配置 | 位置 | 用途 |
+| --- | --- | --- |
+| `ANALYSIS_API_KEY` | Secret | 启用兼容 Chat Completions 的外部模型，取代运行器本地模型 |
+| `ANALYSIS_BASE_URL` | Variable | 默认为 `https://api.openai.com/v1`，必须支持 HTTPS 和 JSON 模式 |
+| `ANALYSIS_MODEL` | Variable | 指定模型名。外部接口默认 `gpt-4.1-mini`，Ollama 需要支持结构化输出 |
+| `OPENALEX_API_KEY` | Secret | 提高 OpenAlex API 可用额度 |
+| `CROSSREF_MAILTO` | Secret | 可选的 Crossref API 联络邮箱 |
+
+请勿在源代码、日志或网页里存放密码、令牌或密钥。发布前查看 `git ls-files`。脚本仅推送已提交历史，首次发布以后请让工作流维护云端索引。若同时在本机运行，请勿把本地索引直接覆盖到已更新的远端。
+
+## 本地刷新与 Windows 每日任务
+
+在项目根目录运行。使用 [Ollama](https://ollama.com/) 时先确保服务可用。本地默认模型是 `qwen3.5:9b`。可以通过环境变量 `ANALYSIS_MODEL` 修改。
+
+```powershell
+python -m pip install -r requirements.txt
+ollama pull qwen3.5:9b
+python -m tracker
+```
+
+本机仅需打开 `site/index.html`。需要浏览器本机服务时运行 `python -m http.server 8762 --bind 127.0.0.1 --directory site`，再访问 http://127.0.0.1:8762/ 。
+
+| 命令 | 结果 |
+| --- | --- |
+| `python -m tracker --days 14 --limit 10` | 回查 14 天，最多新生成 10 份导读 |
+| `python -m tracker --limit 0` | 只更新题录和资源 |
+| `python -m tracker --resume` | 如有当天同一时间窗口的缓存，接着生成导读 |
+| `python -m tracker --verify-live` | 重新查询四刊，并强制模型用真实摘要创建测试导读。若采用收费接口，这一步会消耗额度 |
+| `python -m unittest discover -s tests -v` | 离线测试去重、资源解析、分析质量检查和索引结构 |
+| `.\scripts\schedule.ps1` | 注册当前 Windows 用户每天本地时间 06:17 的更新任务 |
+| `Get-ScheduledTaskInfo -TaskName GeoScope-PaperTracker` | 查询上次结果与下次运行时间 |
+| `Start-ScheduledTask -TaskName GeoScope-PaperTracker` | 立即触发定时任务，日志在 `.cache/daily.log` |
+| `Disable-ScheduledTask -TaskName GeoScope-PaperTracker` | 停用本机任务，云端部署后可按需停用 |
+
+本机任务仅在当前用户登录时运行，需要联网和可用的 Ollama。错过计划时会尝试补跑。本机和 GitHub 各自更新索引，互不依赖。
+
+## 数据与判断依据
+
+追踪 [Nature Human Behaviour](https://www.nature.com/nathumbehav/)、[Nature Cities](https://www.nature.com/natcities/)、[Nature Geoscience](https://www.nature.com/ngeo/) 和 [Nature Communications](https://www.nature.com/ncomms/)。项目以这四本刊物的 ISSN 和 DOI 格式为边界。
+
+1. [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-filters/)、[Europe PMC](https://europepmc.org/RestfulWebService) 和 [OpenAlex](https://developers.openalex.org/) 分页查询近 31 天，按 DOI 合并，以在线发表日期优先。若没有任何有效记录，保留旧版并报告错误。
+2. 通过标题、摘要和刊物筛选，相关规则在 `tracker/topics.py`。两本专业刊默认纳入，另两本按方向筛选。评论、综述和简讯可能在内。更正及撤回通知保留在四刊全部。匹配可能漏收或误收。
+3. 从 Europe PMC 开放 XML、可访问的 Nature 页面、Crossref 关联信息和 [DataCite](https://support.datacite.org/docs/api) 获取资源。不绕过访问限制。链接按声明、仓库或 DOI 提取，不让模型生成网址。仅提供入口和常见获取方式，不下载整套研究数据。缺少链接不代表数据不公开，已有链接也不保证资源可直接使用。
+4. `tracker/analysis.py` 只在有足够公开摘要时生成结构化中文解读。易混淆的概率、因果等表述会触发复核，部分首批文章做了人工校订。自动分析仍可能出错，关键结论、参数、使用许可和复现结果应以原文及仓库为准。
+5. 完成后原子替换 `site/feed.js`，保留相关论文历史及最近一年其他题录。公开索引不含完整摘要、本地缓存和阅读笔记。插图来自 [NASA 影像库](https://images.nasa.gov/)，为主题配图，具体署名与出处见页面底部及 `site/credits.js`。
+
+## 发表时间
+
+每篇论文的 `publicationDates` 保存各平台报告的日期。`dateSource` 是用来排序、筛选和导出笔记的发表日期 `date` 的来源。优先采用 Crossref 的在线发表日，其次是 Europe PMC 的首次发表日，再其次是 OpenAlex 的发表日。若来源不同，详情会列出其他日期。上游只有日期时精确到日，不补造时分。首次入库日 `firstSeen` 与站点检查时间 `updated` 独立记录。可搜索 `YYYY-MM-DD` 或按自定义日期筛选。
