@@ -16,6 +16,7 @@ surprise 真实观察与通常预期为何不同，写明适用条件，不夸�
 idea 给一个明确可检验的GIS延伸问题，指明替换的尺度、地区或数据。以疑问句结尾。
 steps 包含3个短字符串的数组。分别给出准备数据、计算指标、核对结果的建议。不让读者从摘要提取数据，不虚构已有代码、下载方式或具体文件。
 limit 一句说明证据不能支持什么或缺失什么。
+保留原始计量单位（例如 Gg、Tg、Gt）和时间、面积、质量等分母，禁止自行换算数量级。区分每千克产量与总产量、估算值与实测值。不确定如何表述时省去数值。
 严格基于输入，保留不确定性，不补造数字、地名、因果、数据集、链接或论文原文。不要使用Markdown。专业术语请用通俗中文解释，不能把发生概率写成变化幅度，不能把横断面相关性或时间先后写成因果。若摘要串入无关论文，请填 relevant=false。"""
 FIELDS = ("title", "summary", "method", "surprise", "idea", "limit")
 SCHEMA = {
@@ -68,8 +69,13 @@ def infer(messages):
 
 def risky(abstract, obj):
     claims = obj["title"] + obj["summary"] + obj["surprise"]
+    reading = " ".join([*(obj.get(k, "") for k in FIELDS), *obj.get("steps", [])])
     return bool(
-        (re.search(r"probabilit|likelihood|odds ratio", abstract, re.I) and "%" in claims and
+        (re.search(r"\b(?:Gg|Tg|Pg|Gt|Mt)\b", abstract) and
+         re.search(r"\d\s*(?:千|万|百万|千万|亿|十亿)?吨", reading))
+        or (re.search(r"\bL\s*kg\s*[−⁻-]\s*[¹1]", abstract) and
+            re.search(r"(?:产水|集水|取水)[量为达约可至\s]*[\d.]+\s*(?:千克|公斤|kg)", reading))
+        or (re.search(r"probabilit|likelihood|odds ratio", abstract, re.I) and "%" in claims and
          (not re.search(r"概率|可能性|几率|比值比", claims) or re.search(r"幅度.{0,8}\d+[%\-]", claims)))
         or (re.search(r"cross.sectional|associat|correlat|may have|could have", abstract, re.I)
             and re.search(r"证明|证实|导致|引发|触发", claims))
@@ -84,7 +90,7 @@ def generate(p):
     if obj["relevant"] and risky(p["_abstract"], obj):
         messages.extend([
             {"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)},
-            {"role": "user", "content": "审校上面的草稿，返回完整修正版 JSON。核对每个百分数的含义和分母，概率与变化幅度必须分开。相关性不能写成导致或证实，保留可能、预测和地区范围，用中文表述专业术语。"}])
+            {"role": "user", "content": "审校上面的草稿，返回完整修正版 JSON。保留原文单位和分母，不将 Gg、Tg 或 Gt 换算成吨。核对百分数的含义，概率与变化幅度必须分开。相关性不能写成导致或证实，保留可能、预测和地区范围，用中文表述专业术语。"}])
         obj = infer(messages)
         if obj["relevant"] and risky(p["_abstract"], obj):
             raise ValueError("Reading needs evidence review")
@@ -127,8 +133,9 @@ def enrich(papers, limit):
             cached = Path(".cache") / (p["doi"].split("/")[-1] + ".json")
             if cached.exists():
                 data = json.loads(cached.read_text(encoding="utf-8"))
-                if not valid(data):
-                    raise ValueError
+                if not valid(data) or (data["relevant"] and risky(p["_abstract"], data)):
+                    data = generate(p)
+                    cached.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             else:
                 data = generate(p)
                 cached.parent.mkdir(exist_ok=True)

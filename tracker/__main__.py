@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .analysis import enrich, priority, verify_inference
 from .resources import resources
+from .reviews import apply_review
 from .sources import collect, CACHE, set_publication
 from .topics import classify, JOURNALS
 
@@ -56,6 +57,7 @@ def publish(papers, previous, health, start, now, fresh, path=INDEX):
         all_rows[doi] = {k: v for k, v in p.items() if not k.startswith("_")}
     for p in all_rows.values():
         set_publication(p)
+        apply_review(p)
     rows = sorted(all_rows.values(), key=priority, reverse=True)
     data = dict(updated=now.isoformat(timespec="minutes"), start=start, health=health, added=fresh,
                 journals={key: fields[0] for key, fields in JOURNALS.items()}, papers=rows)
