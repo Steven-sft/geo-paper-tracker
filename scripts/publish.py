@@ -26,7 +26,7 @@ def prepare():
         files = [str(p.relative_to(ROOT)) for pattern in (
             "site/*.js", "site/index.html", "site/style.css", "site/mark.svg", "site/images/*.jpg",
             ".github/workflows/daily.yml", "tracker/*.py", "tests/*.py", "scripts/*.py",
-            "scripts/schedule.ps1", "scripts/runner-model.sh", "README.md", "requirements.txt",
+            "scripts/*.ps1", "scripts/runner-model.sh", "README.md", "requirements.txt",
             ".gitattributes", ".gitignore", "发布到GitHub.cmd") for p in ROOT.glob(pattern) if p.is_file()]
         if "site/feed.js" not in {Path(p).as_posix() for p in files}:
             sys.exit("缺少站点索引，请先运行 python -m tracker。")

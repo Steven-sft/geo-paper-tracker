@@ -56,7 +56,7 @@ const saved=new Set(getStore('saved',[]))
 const notes=getStore('notes',{})
 const stages=getStore('steps',{})
 let area='news', scope='relevant', view=getStore('view','list'), page=1, result=[]
-const init=()=>({kind:'',venue:'',journals:new Set(),tags:new Set(),days:0,figures:false,appendix:false,outline:false,data:false,reading:false,from:'',until:''})
+const init=()=>({kind:'',venue:'',journals:new Set(),tags:new Set(),days:0,guided:false,pending:false,figures:false,appendix:false,outline:false,data:false,reading:false,from:'',until:''})
 let filter=init()
 const modal=$('#modal')
 const pageSize=12
@@ -70,7 +70,28 @@ function notify(msg){
 const navs={news:'论文速递',db:'数据与代码',save:'我的收藏'}
 const subtitle={news:'地学论文速递',db:'数据与代码',save:'我的收藏'}
 const stats=[['book','出版来源',journalCount,'组'],['layers','相关论文',fieldPapers.length,'篇'],['db','含资源链接',fieldPapers.filter(hasData).length,'篇']]
+const completed=p=>!!(p.analysis&&p.outline?.claims?.length)
+const guided=p=>p.material?.figures.filter(f=>f.guide).length||0
+const shortTime=t=>t?.slice(5,16).replace('T',' ')||''
+function pendingText(p,job='paper'){
+ const retry=p.queue?.[job]
+ const reasons={model:'生成结果需重新核对',network:'服务暂不可用',source:'待补公开摘要或正文',caption:'待补完整图注',document:'暂未取得公开材料'}
+ if(retry)return (reasons[retry.reason]||'等待重试')+' · '+shortTime(retry.nextAt)+' 后重试'
+ if(job==='figure')return '图解待生成，已加入逐图队列'
+ return p.basis?'已排入精读队列 · 按发表日期优先处理':'待补公开摘要或正文 · 将自动回查'
+}
+function coverage(){
+ const g=feed.progress, box=$('#coverage')
+ box.hidden=area!=='news'||!g
+ if(box.hidden)return
+ const metric=(key,title,n,total,hint)=>'<button data-coverage="'+key+'"><span>'+esc(title)+'</span><b>'+n+' <small>/ '+total+'</small></b><progress aria-label="'+esc(title)+'" max="'+Math.max(total,1)+'" value="'+n+'"></progress><small>'+esc(hint)+'</small></button>'
+ box.innerHTML=metric('latest',g.latest.slice(5)+' 发表',g.latestComplete,g.latestTotal,'优先精读')+
+ metric('all','全库精读',g.complete,g.total,'不含更正等通知')+
+ metric('guided','逐图解读',g.explained,g.figures,'已提取图号')+
+ '<button data-coverage="pending"><span>待精读</span><b>'+g.remaining+' <small>篇</small></b><small>查看队列 →</small><small>'+esc(shortTime(g.refreshed))+' 更新</small></button>'
+}
 function header(){
+  coverage()
   $('#nav').innerHTML=Object.keys(navs).map(a=>`<button data-area="${a}" class="${a===area?'active':''}">${icon(a)}${navs[a]}${a==='save'&&saved.size?`<small>${saved.size}</small>`:''}</button>`).join('')
   $('#today').innerHTML=`<span class="day">最近检查　${dayLabel(date)}</span><button data-action="info" title="北京时间 · 星期${wk}"><i class="live"></i>${checked} 北京时间</button>`
   $('h1').textContent=subtitle[area]
@@ -86,7 +107,7 @@ function shortcuts(){
  $('#quick').innerHTML=choices.map(([id,name])=>{
    const active=solo?solo===id:!filter.journals.size&&filter.kind===id
    return '<button data-quick="'+id+'" aria-pressed="'+active+'">'+name+'</button>'
- }).join('')+'<button data-quick="reading" aria-pressed="'+filter.reading+'">中文导读</button>'+[['outline','逐条论点'],['figures','有原图'],['appendix','附录已读']].map(([id,label])=>'<button data-quick="'+id+'" aria-pressed="'+filter[id]+'">'+label+'</button>').join('')
+ }).join('')+'<button data-quick="reading" aria-pressed="'+filter.reading+'">中文导读</button>'+[['pending','待精读'],['outline','逐条论点'],['guided','有图解'],['figures','有原图'],['appendix','附录已读']].map(([id,label])=>'<button data-quick="'+id+'" aria-pressed="'+filter[id]+'">'+label+'</button>').join('')
 }
 function sidebar(){
  const rows=papers.filter(rowsForScope)
@@ -153,9 +174,9 @@ function card(p){
  return `<article data-paper="${p.doi}">${photo(p)}<div class="copy">
  ${meta(p)}${bookmark(p)}
  <h2><button data-open="${p.doi}">${esc(a?.title||p.title)}</button></h2>
- <p>${esc(a?.summary||(p.notice?'期刊更正或撤回通知，请以出版方说明为准。':p.tags.length?(p.basis?'中文解读待生成，可先查阅原文。':'仅获取题录，暂无可用摘要。'):'论文题录 · 可在详情页查看 DOI 和原文。'))}</p>
+ <p>${esc(a?.summary||(p.notice?'期刊更正或撤回通知，请以出版方说明为准。':pendingText(p)))}</p>
  <div class="bottom">${badges(p)}
- ${p.outline?'<span class="miniClaim">'+p.outline.claims.length+' 条论点</span>':''}${hasFigures(p)?'<span class="miniClaim">'+p.material.figures.length+' 张图</span>':''}
+ ${p.outline?'<span class="miniClaim">'+p.outline.claims.length+' 条论点</span>':''}${p.material?.figures.length?'<span class="miniClaim">图解 '+guided(p)+' / '+p.material.figures.length+'</span>':''}
  ${hasData(p)?`<button class="resource" data-res="${p.doi}">${icon(hasCode?'code':'db')}${hasCode?'数据与代码':'资源链接'} · ${p.links.length}</button>`:''}
  <button class="read" data-open="${p.doi}">${area==='db'?'查看资源':a?'查看解读':'查看详情'}${icon('arrow')}</button>
  </div></div></article>`
@@ -167,12 +188,13 @@ function render(first=true){
  result=papers.filter(p=>{
   if(!rowsForScope(p)||filter.journals.size&&!filter.journals.has(p.journal)||filter.tags.size&&!p.tags.some(t=>filter.tags.has(t)))return false
   if(filter.kind==='core'&&!isCore(p)||filter.kind==='preprint'&&!isPre(p)||filter.kind==='journal'&&(isPre(p)||p.kind==='conference')||filter.venue&&filter.venue!==venue(p))return false
+  if(filter.guided&&!guided(p)||filter.pending&&(completed(p)||p.notice))return false
   if(filter.figures&&!hasFigures(p)||filter.appendix&&!p.appendix||filter.outline&&!p.outline)return false
   if(filter.data&&!hasData(p)||filter.reading&&!p.analysis)return false
   if(filter.days>0&&Date.parse(today)-Date.parse(p.date)>=filter.days*86400000)return false
   if(filter.days===-1&&(filter.from&&p.date<filter.from||filter.until&&p.date>filter.until))return false
   if(!q.length)return true
-  const haystack=[p.title,p.doi,p.date,journals[p.journal],p.venue,p.publisher,p.issn,p.arxivId,p.journalDoi,p.category,p.pii,isPre(p)?'预印本':'',p.journal==='elsevier'?'爱思唯尔 爱斯维尔 爱思维尔 ScienceDirect':'',p.outline?.question,...(p.outline?.claims||[]).flatMap(c=>[c.claim,c.method]),...p.tags,...Object.values(p.analysis||{}),...p.links?.map(l=>l.label+' '+l.url)||[],notes[p.doi]].join(' ').toLowerCase()
+  const haystack=[p.title,p.doi,p.date,journals[p.journal],p.venue,p.publisher,p.issn,p.arxivId,p.journalDoi,p.category,p.pii,isPre(p)?'预印本':'',p.journal==='elsevier'?'爱思唯尔 爱斯维尔 爱思维尔 ScienceDirect':'',p.outline?.question,...(p.material?.figures||[]).flatMap(f=>[f.title,...Object.values(f.guide||{})]),...(p.outline?.claims||[]).flatMap(c=>[c.claim,c.method]),...p.tags,...Object.values(p.analysis||{}),...p.links?.map(l=>l.label+' '+l.url)||[],notes[p.doi]].join(' ').toLowerCase()
   return q.every(k=>haystack.includes(k))
  })
  const order=$('#sort').value
@@ -257,14 +279,26 @@ function argumentView(p){
  (claimRows(p).map((c,i)=>'<div class="point" id="point'+i+'"><strong><em>'+String(i+1).padStart(2,'0')+'</em>'+esc(c.claim)+'</strong><p><b>方法</b>'+esc(c.method)+'</p>'+(c.evidence?'<p><b>证据</b>'+esc(c.evidence)+'</p>':'')+'<small>'+esc(c.source)+'</small></div>').join('')||
  '<p>缺少可核实的解读。可先打开原文查看结果与方法。</p>')+'</section>'
 }
+function figureGuide(p,f){
+ const g=f.guide
+ if(!g)return '<p class="guideWait">'+esc(pendingText(p,'figure'))+'</p>'
+ const row=(k,v)=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>'
+ const files=p.material.files.filter(x=>/source data|source file/i.test(x.name))
+ return '<div class="figGuide"><div class="basis">图 '+esc(f.number)+' 解读 · 依据'+esc(g.basis)+'</div><p>'+esc(g.reading)+'</p>'+
+ '<dl>'+row('用的数据',g.data)+row('作者方法',g.method)+'</dl>'+
+ '<h4>如何重绘这张图 <small>AI 建议，未经实测</small></h4><ol>'+
+ [g.prepare,g.plot,g.check].map((t,i)=>'<li><b>'+['准备','重绘','核验'][i]+'</b>'+esc(t)+'</li>').join('')+'</ol>'+
+ '<div class="evidence">'+files.map(x=>external(x.url,'论文源数据 · '+x.name)).join('')+
+ '<button data-jump="resources">查看本文数据与代码 '+icon('arrow')+'</button></div></div>'
+}
 function visualEvidence(p){
  const m=p.material, figures=m?.figures||[], files=m?.files||[], app=p.appendix
  const link=p.pii?'https://www.sciencedirect.com/science/article/pii/'+p.pii:p.arxivId?'https://arxiv.org/pdf/'+p.arxivId+(p.version||''):m?.pdf||m?.url||primary(p)
  const imgs=figures.map(f=>'<figure><figcaption><strong>图 '+esc(f.number)+'</strong> '+esc(f.title)+'</figcaption>'+
  f.images.map((url,i)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer"><img class="originalFig" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="图 '+esc(f.number)+' · 打开原图" src="'+esc(url)+'"></a>').join('')+
- '<div class="evidence">'+external(f.url,'定位原文图注')+f.images.map((url,i)=>external(url,'打开原图'+(f.images.length>1?' '+(i+1):''))).join('')+'</div></figure>').join('')
- return '<section id="visuals"><h3>'+icon('grid')+'论文原图'+(figures.length?' · '+figures.length:'')+'</h3>'+
- (imgs?'<small>图片来自 '+external(m.url,m.source)+' 的论文页面，点击图片放大。标题仅摘取开头，使用前请核查图注及许可。'+(m.license?external(m.license,'文章许可'):'')+'</small>'+imgs:
+ '<div class="evidence">'+external(f.url,'定位原文图注')+f.images.map((url,i)=>external(url,'打开原图'+(f.images.length>1?' '+(i+1):''))).join('')+'</div>'+figureGuide(p,f)+'</figure>').join('')
+ return '<section id="visuals"><h3>'+icon('grid')+'原图与逐图解读'+(figures.length?' · '+guided(p)+' / '+figures.length:'')+'</h3>'+
+ (imgs?'<small>图片来自 '+external(m.url,m.source)+' 的论文页面，点击图片放大。解读依据公开图注及可定位的正文，未直接分析图片像素。请对照原图及许可。'+(m.license?external(m.license,'文章许可'):'')+'</small>'+imgs:
  '<p>未从可读取的页面取得图号与原图。'+external(link,'在论文中查看图表')+'</p>')+
  '</section><section id="appendix"><h3>'+icon('book')+'附录与补充材料</h3>'+
  (app?'<p class="note">以下为模型根据 '+app.sampled+(app.pdf?' 个有文字的 PDF 页面节选':' 个文内附录节选')+' 归纳的重点。图像、公式和未读取的页面需对照原件。</p>'+
@@ -273,7 +307,7 @@ function visualEvidence(p){
  (files.length?'<details open><summary>原文附件与附录 · '+files.length+' 项</summary>'+files.map(f=>'<div class="fileRow">'+external(f.url,f.name||'附件')+(f.pages?' · PDF 共 '+f.pages+' 页':'')+'</div>').join('')+'</details>':'')+'</section>'
 }
 function contents(p){
- return '<div class="jumpbar">'+[['question','科学问题'],['arguments','论点与方法'],['mind','思维导图'],['visuals','原图'+(p.material?.figures.length?' '+p.material.figures.length:'')],['appendix','附录'],['resources','数据']].map(([id,name])=>'<button data-jump="'+id+'">'+name+'</button>').join('')+'</div>'
+ return '<div class="jumpbar">'+[['question','科学问题'],['arguments','论点与方法'],['mind','思维导图'],['visuals','图解'+(p.material?.figures.length?' '+p.material.figures.length:'')],['appendix','附录'],['resources','数据']].map(([id,name])=>'<button data-jump="'+id+'">'+name+'</button>').join('')+'</div>'
 }
 function writeDetails(p,lines){
  const o=p.outline
@@ -282,6 +316,10 @@ function writeDetails(p,lines){
  claims.forEach((c,i)=>lines.push('### 论点 '+(i+1)+' · '+c.claim,'方法 · '+c.method,c.evidence?'证据 · '+c.evidence:'',c.source))
  if(p.analysis)lines.push('## 写作思维导图',['- '+(o?.question||p.analysis.title),'  - 研究设计 · '+p.analysis.method,...claims.map(c=>'  - '+c.claim+'\n    - '+c.method),'  - 证据边界 · '+p.analysis.limit].join('\n'))
  if(p.material)lines.push('## 原文图表与附录',p.material.url,...p.material.figures.map(f=>'图 '+f.number+' · '+f.title+' '+f.url+'\n'+f.images.join('\n')),...p.material.files.map(f=>f.name+' '+f.url))
+ for(const f of p.material?.figures||[]){
+  const g=f.guide
+  if(g)lines.push('### 图 '+f.number+' · '+g.reading,'依据 · '+g.basis,'用的数据 · '+g.data,'作者方法 · '+g.method,'重绘建议（未经实测）','1. 准备 · '+g.prepare,'2. 重绘 · '+g.plot,'3. 核验 · '+g.check,f.url)
+ }
  if(p.appendix)lines.push(...p.appendix.items.map(x=>(p.appendix.pdf?'第 '+x.n+' 页':'附录 '+x.n)+' · '+x.content))
 }
 modal.addEventListener('click',e=>{
@@ -307,7 +345,7 @@ function detail(p,focus=false){
  ${a?`<section class="summary"><strong>一句话读懂</strong><p>${esc(a.summary)}</p></section>
  <section id="approach"><h3>${icon('layers')}研究思路</h3><p>${esc(a.method)}</p></section>
  <section><h3>${icon('bulb')}反直觉之处</h3><p>${esc(a.surprise)}</p><p class="caution"><b>证据边界</b>　${esc(a.limit)}</p></section>`:
- `<section><p>${p.notice?'这是期刊通知，详情以原文为准。':p.basis?'这篇文章暂未生成中文导读，可点击上方 DOI 阅读原文。':'未获得足够的公开摘要，暂不推断研究方法和发现。'}</p></section>`}
+ `<section><p>${p.notice?'这是期刊通知，详情以原文为准。':esc(pendingText(p))}</p></section>`}
  ${argumentView(p)}
  ${readingMap(p)}
  ${visualEvidence(p)}
@@ -317,7 +355,7 @@ function detail(p,focus=false){
  <section class="idea"><h3>${icon('compass')}延伸问题</h3><p>${esc(a.idea)}</p></section>`:''}
  <section><h3>${icon('pen')}我的笔记</h3>
  <textarea maxlength="12000" id="notes" aria-label="我的笔记" placeholder="记下准备试验的区域、方法或数据…">${esc(notes[p.doi])}</textarea><small>自动保存到当前浏览器，不会公开上传。</small></section>
- <section class="provenance">${a?'AI 导读依据 · '+esc(p.basis)+' 公开摘要<br>':''}题录来源 · ${p.sources.map(esc).join(' / ')}<br>
+ <section class="provenance">${a?'AI 导读依据 · '+esc([p.basis,p.outline?.basis].filter(Boolean).join(' · '))+'<br>':''}题录来源 · ${p.sources.map(esc).join(' / ')}<br>
  匹配依据 · ${p.matches.map(esc).join('、')||'论文题录'}</section>`
  openPanel(body,p)
  if(focus) $('#resources').scrollIntoView({block:'start'})
@@ -340,7 +378,7 @@ function info(){
  <table><thead><tr><th>来源与查询</th><th>结果</th></tr></thead><tbody>${extended}</tbody></table>
  <h3>原四刊 · ${feed.start} 至 ${date}</h3>
  <table><thead><tr><th>期刊</th><th>Crossref</th><th>Europe PMC</th><th>OpenAlex</th></tr></thead><tbody>${table}</tbody></table>
- <p>同一 DOI 合并。预印本保留自己的发布日期与版本，若有正式版 DOI 则另行关联。原四刊保留未筛选题录，扩展来源筛选地学方向。每天优先为各来源较新的相关摘要生成中文导读，未取得摘要的记录只展示题录。</p>
+ <p>同一 DOI 合并。预印本保留自己的发布日期与版本，若有正式版 DOI 则另行关联。原四刊保留未筛选题录，扩展来源筛选地学方向。精读覆盖所有已收录论文，更正等通知单列。每五个精读名额中，前四个按发表日期从新到旧，第五个从最早的待处理论文中选取。未获得摘要或正文的记录保留在队列，按计划重试。已发现的图号单独统计，未公开的图片不计入图解分母。</p>
  <p>复现建议与延伸问题由模型提出。公开资源来自论文声明、摘要或元数据关联，部分仓库需要登录或申请权限。</p></section>
  <section><h3>主题配图</h3><p>列表配图来自 NASA 影像库。详情页的论文原图来自论文发布页，保留原图及图注入口。横幅为程序绘制的示意山景。</p>
  <div class="credits">${Object.values(window.PHOTOS).map(([name,url])=>external(url,name)).join('')}</div></section>`)
@@ -348,7 +386,7 @@ function info(){
 function exportNote(p){
  const a=p.analysis
  const lines=['# '+(a?.title||p.title),p.title,venue(p),isPre(p)?'预印本':'',dateType(p)+' · '+p.date+'（'+dateSource(p)+'）','首次入库 · '+p.firstSeen,primary(p),p.journalDoi?'关联版本 https://doi.org/'+p.journalDoi:'']
- if(a)lines.push('AI 导读依据 · '+p.basis+' 摘要',a.summary,'## 研究思路',a.method,'## 反直觉之处',a.surprise,a.limit,'## 延伸问题',a.idea,'## 复现建议',...a.steps.map((t,i)=>'- ['+(stages[p.doi]?.includes(i)?'x':' ')+'] '+t))
+ if(a)lines.push('AI 导读依据 · '+[p.basis,p.outline?.basis].filter(Boolean).join(' · '),a.summary,'## 研究思路',a.method,'## 反直觉之处',a.surprise,a.limit,'## 延伸问题',a.idea,'## 复现建议',...a.steps.map((t,i)=>'- ['+(stages[p.doi]?.includes(i)?'x':' ')+'] '+t))
  writeDetails(p,lines)
  lines.push('## 数据与代码',...Array.from($('#resources').querySelectorAll('.linkbox'),el=>el.innerText),...Array.from($('#resources .evidence').querySelectorAll('a'),el=>el.textContent+' '+el.href),'## 我的笔记',notes[p.doi]||'')
  const el=document.createElement('a')
@@ -384,7 +422,7 @@ $('#filters').onchange=e=>{
   filter[k][el.checked?'add':'delete'](el.value)
   if(k==='journals'){filter.kind='';filter.venue='';sidebar()}
  }else if(el.id==='venue')filter.venue=el.value
- else if(k)filter[k]=el.checked
+ else if(k){filter[k]=el.checked;if(k==='reading'&&el.checked){filter.pending=false;sidebar()}}
  else if(el.id==='days'){filter.days=Number(el.value);sidebar()}
  else if(el.id==='from'||el.id==='until')filter[el.id]=el.value
  render()
@@ -420,8 +458,19 @@ document.addEventListener('click',e=>{
   header();sidebar();render(false)
   if(modal.open)btn.outerHTML=bookmark(current)
   notify(yes?'已加入我的收藏':'已取消收藏')
+ }else if(d.coverage){
+  scope='all';filter=init();$('#q').value='';$('#sort').value='date'
+  if(d.coverage==='latest'){filter.days=-1;filter.from=filter.until=feed.progress.latest}
+  if(d.coverage==='all')filter.outline=true
+  if(d.coverage==='guided')filter.guided=true
+  if(d.coverage==='pending')filter.pending=true
+  sidebar();render();$('.toolbar').scrollIntoView({block:'start'})
  }else if(d.quick!=null){
-  if(['reading','outline','figures','appendix'].includes(d.quick))filter[d.quick]=!filter[d.quick]
+  if(['reading','outline','figures','appendix','guided','pending'].includes(d.quick)){
+   filter[d.quick]=!filter[d.quick]
+   if(d.quick==='pending'&&filter.pending)filter.reading=filter.outline=false
+   if(['reading','outline'].includes(d.quick)&&filter[d.quick])filter.pending=false
+  }
   else{
    filter.journals.clear();filter.venue='';filter.kind=''
    if(['elsevier','arxiv'].includes(d.quick))filter.journals.add(d.quick)

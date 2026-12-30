@@ -143,7 +143,7 @@ class TestTracker(unittest.TestCase):
     @patch("tracker.__main__.build_outlines", new=lambda *args: None)
     @patch("sys.argv", ["tracker", "--resume"])
     @patch("tracker.__main__.resources")
-    @patch("tracker.analysis.generate")
+    @patch("tracker.digest.make")
     @patch("tracker.__main__.collect")
     @patch("tracker.__main__.datetime")
     def test_daily_resume_and_new_day(self, clock, fetch, model, resources):
@@ -153,8 +153,8 @@ class TestTracker(unittest.TestCase):
             ({DOI: record()}, {}),
             ({DOI: record(), newer: {**record(), "doi": newer, "date": tomorrow}}, {}),
         ]
-        model.side_effect = lambda p: dict(title="城镇", summary="摘要", method="方法", surprise="反差",
-                                           idea="灵感", limit="局限", relevant=True, steps=["下载", "分析", "核对"])
+        model.side_effect = lambda p: p.update(outline={"claims":[{"claim":"城镇"}]},analysis=dict(title="城镇", summary="摘要", method="方法", surprise="反差",
+                                           idea="灵感", limit="局限", relevant=True, steps=["下载", "分析", "核对"]))
         cwd = Path.cwd()
         with tempfile.TemporaryDirectory() as tmp:
             try:

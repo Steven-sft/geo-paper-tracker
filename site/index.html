@@ -7,11 +7,11 @@
 <meta name="referrer" content="no-referrer">
 <title>GeoScope · 地研日报</title>
 <link rel="icon" href="mark.svg">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script defer src="landscape.js"></script>
 <script defer src="credits.js"></script>
-<script defer src="feed.js?v=3"></script>
-<script defer src="app.js?v=3"></script>
+<script defer src="feed.js?v=4"></script>
+<script defer src="app.js?v=4"></script>
 </head>
 <body>
 <header><div class="wrap head">
@@ -29,10 +29,11 @@
 <main class="wrap">
 <aside id="filters" aria-label="论文筛选"></aside>
 <section class="results">
+<div id="coverage" aria-label="全库自动精读进度"></div>
 <div class="toolbar"><button class="mobile" id="options"><i data-icon="sliders"></i>筛选</button><div id="modes"></div>
 <div class="tools">
 <label class="sort"><i data-icon="sort"></i><select id="sort" aria-label="论文排序">
-<option value="date">最新发布</option><option value="analysis" selected>中文导读优先</option><option value="match">方向匹配优先</option><option value="data">含资源优先</option><option value="added">最近入库</option>
+<option value="date" selected>最新发布</option><option value="analysis">中文导读优先</option><option value="match">方向匹配优先</option><option value="data">含资源优先</option><option value="added">最近入库</option>
 </select><i data-icon="down"></i></label>
 <div class="view"><button class="square" id="list" title="列表视图" aria-label="列表视图"><i data-icon="list"></i></button><button class="square" id="grid" title="网格视图" aria-label="网格视图"><i data-icon="grid"></i></button></div>
 </div></div>

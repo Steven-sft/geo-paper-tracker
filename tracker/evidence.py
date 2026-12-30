@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 from .sources import CACHE
 from .analysis import infer
 from .reading import chinese, STRING
+from .figures import capture, context_index
 
 MEDIA = CACHE / "media"
 PDF_HOSTS = {"static-content.springer.com","static-content.springer-cdn.net"}
@@ -88,6 +89,8 @@ def extract_doc(p, doc, source):
             break
     if sections:
         p["_sections"]=sections[:6]+sections[-2:] if len(sections)>8 else sections
+    refs = context_index(doc)
+    evidence = []
     for f in doc.select("fig" if xml else "figure"):
         cap = f.find("caption" if xml else "figcaption")
         label = clean(f.find("label"))+" "+clean(cap) if xml else clean(cap)
@@ -116,8 +119,7 @@ def extract_doc(p, doc, source):
         # Short subject only. Never replicate full captions or rehost image files.
         materials["figures"].append(dict(number=name,title=re.split(r"(?<=\.)\s+",label)[0][:115],
                                          url=u, images=imgs[:12]))
-        if len(materials["figures"])>=50:
-            break
+        evidence.append(capture(f,cap,anchor,refs,source))
     if not xml and not pre:
         for a in doc.select('[data-test="supp-item"] a[href],a[data-test="supp-info-link"]'):
             url = urljoin(base,a["href"])
@@ -144,7 +146,13 @@ def extract_doc(p, doc, source):
     if materials["figures"] or materials["files"] or materials.get("pdf") or len(materials["headings"])>=2:
         older=p.get("material",{})
         if not older or len(materials["figures"])>=len(older.get("figures",[])):
+            for new, raw in zip(materials["figures"],evidence):
+                old=next((f for f in older.get("figures",[]) if (f["number"],f["url"],f["title"]) ==
+                          (new["number"],new["url"],new["title"])),None)
+                if old and old.get("guide"):
+                    new["guide"]=old["guide"]
             p["material"]=materials
+            p["_figureEvidence"]=evidence
 
 
 def read_preprint(p, content):

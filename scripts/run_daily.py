@@ -18,6 +18,8 @@ if __name__ == "__main__":
             try:
                 print(datetime.now().isoformat(timespec="minutes"), "starting")
                 from tracker.__main__ import main
+                if (LOG_DIR/"backfill.lock").exists() and "--limit" not in sys.argv:
+                    sys.argv.extend(["--limit","0"])
                 main()
                 print(datetime.now().isoformat(timespec="minutes"), "finished")
             except Exception:

@@ -5,11 +5,12 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .analysis import balanced, enrich, priority, verify_inference
+from .analysis import balanced, priority, verify_inference
 from .resources import clean_links, resources
 from .reviews import apply_review
 from .reading import build_outlines
-from .evidence import supplements
+from .backfill import clean, progress, work
+from .recovery import combine, remember
 from .sources import CACHE, set_publication
 from .extended import collect, prune_versions
 from .discovery import window
@@ -20,7 +21,7 @@ from .topics import classify, JOURNALS
 INDEX = Path("site/feed.js")
 PREFIX = "window.GEO_FEED="
 TZ = timezone(timedelta(hours=8))
-KEEP = ("analysis","material","outline","appendix", "statement", "links", "request", "restricted", "supplement", "pmc", "excluded", "firstSeen", "basis",
+KEEP = ("queue","analysis","material","outline","appendix", "statement", "links", "request", "restricted", "supplement", "pmc", "excluded", "firstSeen", "basis",
         "venue", "publisher", "subject", "kind", "pii", "version", "updatedAt", "journalDoi", "category","arxivId","issn","online","checkedData")
 
 
@@ -39,10 +40,12 @@ def merge(papers, previous, day):
         if not old:
             fresh += 1
         for k in KEEP:
-            if changed and k in ("analysis","excluded","basis","material","outline","appendix","links","checkedData"):
+            if changed and k in ("queue","analysis","excluded","basis","material","outline","appendix","links","checkedData"):
                 continue
             if k in old and not p.get(k):
                 p[k] = old[k]
+        if old and not changed:
+            combine(p,old)
         classify(p)
         set_publication(p, old)
         p["sources"] = list(dict.fromkeys(p["sources"] + old.get("sources", [])))
@@ -59,12 +62,13 @@ def merge(papers, previous, day):
     return fresh
 
 
-def publish(papers, previous, health, start, now, fresh, path=INDEX):
-    # Keep all relevant history. Retain the four-journal unfiltered stream for one year.
-    cutoff = (now.date() - timedelta(days=365)).isoformat()
-    all_rows = {p["doi"]: p for p in previous.get("papers", []) if p["tags"] or p["date"] >= cutoff}
-    for doi, p in papers.items():
-        all_rows[doi] = {k: v for k, v in p.items() if not k.startswith("_")}
+def publish(papers, previous, health, start, now, fresh, path=INDEX, quiet=False):
+    # Discovery dates limit new searches, never the persistent reading queue.
+    all_rows = {p["doi"]: p for p in previous.get("papers", [])}
+    all_rows.update(papers)
+    for p in all_rows.values():
+        clean(p)
+    all_rows = {doi:{k:v for k,v in p.items() if not k.startswith("_")} for doi,p in all_rows.items()}
     prune_versions(all_rows)
     for p in all_rows.values():
         set_publication(p)
@@ -73,11 +77,13 @@ def publish(papers, previous, health, start, now, fresh, path=INDEX):
     rows = sorted(all_rows.values(), key=priority, reverse=True)
     journals = {key: fields[0] for key, fields in JOURNALS.items()}
     data = dict(updated=now.isoformat(timespec="minutes"), start=start, expandedStart=window(start,now.date().isoformat()),
-                catalogSize=len(CATALOG), health=health, added=fresh, journals={**journals, **GROUPS}, papers=rows)
+                catalogSize=len(CATALOG), health=health, added=fresh, journals={**journals, **GROUPS}, progress=progress(rows),cursor=previous.get("cursor",0), papers=rows)
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     tmp = path.with_suffix(".tmp")
     tmp.write_text(PREFIX + text + ";\n", encoding="utf-8", newline="\n")
     tmp.replace(path)
+    if quiet:
+        return
     relevant = [p for p in rows if p["tags"]]
     summary = (f"检查窗口 {start} 至 {now.date()}（北京时间） · 新入库 {fresh} 篇 · "
                f"累计 {len(rows)} 篇 · 方向相关 {len(relevant)} 篇 · "
@@ -85,6 +91,8 @@ def publish(papers, previous, health, start, now, fresh, path=INDEX):
                f"有资源入口 {sum(bool(p.get('links')) for p in relevant)} 篇")
     summary += (f" · 逐条论点 {sum(bool(p.get('outline')) for p in rows)} 篇"
                 f" · 附录导读 {sum(bool(p.get('appendix')) for p in rows)} 篇")
+    stats=data["progress"]
+    summary += (f" · 全库精读 {stats['complete']}/{stats['total']} 篇 · 已解读 {stats['explained']}/{stats['figures']} 张图")
     print(summary, flush=True)
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as log:
@@ -138,17 +146,18 @@ def main():
             checkpoint.write_text(json.dumps([papers, health]), encoding="utf-8")
     for path in CACHE.glob("scan-v2-????-??-??-????-??-??.json"):
         if path.stem[-10:] < (now.date() - timedelta(days=3)).isoformat():
+            # Retain private evidence past the scan window while a paper is pending.
+            archived,_=json.loads(path.read_text(encoding="utf8"))
+            for p in archived.values():
+                if not p.get("notice") and not p.get("outline") and p["doi"] not in papers:
+                    remember(p)
             path.unlink()
-    enriched_before = sum(bool(p.get("analysis")) for p in papers.values())
-    enrich(papers.values(), args.limit)
-    if args.limit and any(p["tags"] and not p.get("analysis") and len(p.get("_abstract",""))>=140 for p in papers.values()):
-        if sum(bool(p.get("analysis")) for p in papers.values()) == enriched_before:
-            health["complete"] = False
-    if args.limit or args.verify_live:
-        budget = max(2, args.limit)
-        build_outlines(papers.values(),budget)
-        if args.limit:
-            supplements(list(balanced(p for p in papers.values() if p.get("analysis"))),min(6,args.limit))
+    if args.verify_live:
+        build_outlines(papers.values(),2)
+    elif args.limit>0:
+        for p in previous.get("papers",[]):
+            papers.setdefault(p["doi"],p)
+        work(papers,args.limit,2100,discover=False)
     publish(papers, previous, health, start, datetime.now(TZ), fresh)
 
 

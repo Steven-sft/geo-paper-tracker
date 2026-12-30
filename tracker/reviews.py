@@ -48,3 +48,14 @@ def apply_review(paper):
                 c["method"]=c["method"].replace("1公里全球地表参数","1 公里北美地表参数")
     if paper.get("analysis") and paper["doi"] in REVIEWS:
         paper["analysis"].update(REVIEWS[paper["doi"]])
+
+    if paper["doi"]=="10.1038/s41467-026-80111-9" and paper.get("material",{}).get("source")=="Nature":
+        for fig in paper["material"]["figures"]:
+            if fig["number"]=="1" and fig.get("guide") and "heterogeneity" in fig["title"].lower():
+                fig["guide"].update(
+                    reading="粉色带内，固氮速率和净初级生产力呈正相关，蓝色带内则呈负相关。读图时先区分 a 的实测值和 b 至 d 的模型值。",
+                    data="图 a 是三组文献报道的水柱积分固氮速率和净初级生产力。图 b 至 d 使用模型结果，还涉及表层硝酸盐浓度。",
+                    method="先按两种速率划分海区，再绘制固氮贡献比例地图。图 d 用箱线图、点和蓝线对照三种变量，以 Spearman 相关检验标注显著区间。",
+                    prepare="从论文的 Source Data 中核对实测与模拟工作表，分别整理固氮速率、净初级生产力及硝酸盐浓度，保留原单位。",
+                    plot="将模型净初级生产力从低到高排序，每连续 500 个值为一组。绘制各组固氮速率的箱线图，叠加硝酸盐均值和生产力曲线。",
+                    check="对照原图核验中位数、四分位距和 1.5 倍四分位距的须线，检查相关方向及显著性标注是否与原图一致。")

@@ -350,3 +350,29 @@ nav svg{width:16px}
 .fileRow{margin:7px 0}
 #headings ol{margin:8px 0;padding-left:20px}
 @media(max-width:670px){.point{padding:12px}.tree>div{margin-left:7px}.tree button{padding:10px}.miniClaim{font-size:11px}.jumpbar{gap:5px}.jumpbar button{padding:4px 8px}}
+
+/* Reading progress and figure-level evidence */
+#coverage:not([hidden]){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;overflow:hidden;background:white;margin:0 0 21px}
+#coverage button{display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:15px 18px;gap:5px;font-size:13px;color:var(--teal);border-right:1px solid var(--line);font-variant-numeric:tabular-nums}
+#coverage button:hover,#coverage button:focus-visible{background:var(--light)}
+#coverage button:last-child{border-right:0;background:#ecf6f2}
+#coverage b{font-size:21px;line-height:1.2;font-weight:650;color:var(--ink)}
+#coverage small,.figGuide small{font-weight:400;font-size:12px;color:#536c69}
+#coverage b small{font-size:14px}
+#coverage progress{width:100%;height:5px;appearance:none;border:0;border-radius:4px;overflow:hidden;background:#e5f0eb;margin:5px 0;accent-color:#18836d}
+#coverage progress::-webkit-progress-bar{background:#e5f0eb}
+#coverage progress::-webkit-progress-value{background:#18836d;border-radius:4px}
+#coverage progress::-moz-progress-bar{background:#18836d}
+.figGuide,.guideWait{padding:16px 18px 19px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.figGuide .basis,.guideWait{font-size:12px;color:var(--teal)}
+.figGuide dl{margin:12px 0;background:#f1f7f5;border-radius:9px;padding:5px 13px;font-size:14px;line-height:1.8}
+.figGuide dl>div{display:grid;grid-template-columns:68px 1fr;padding:8px 0}
+.figGuide dl>div+div{border-top:1px solid #d7e8e2}
+.figGuide dt,.figGuide li b{font-weight:600;color:#155f54}
+.figGuide dd{margin:0}
+.figGuide h4{margin:18px 0 7px}
+.figGuide small{display:inline-block;margin-left:6px}
+.figGuide ol{font-size:14px;line-height:1.75;margin:6px 0 12px;padding-left:20px}
+.figGuide li{margin:6px 0}
+.figGuide li b{margin-right:10px}
+@media(max-width:760px){#coverage:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:15px}#coverage button{padding:12px 14px;gap:3px}#coverage button:nth-child(even){border-right:0}#coverage button:nth-child(-n+2){border-bottom:1px solid var(--line)}#coverage b{font-size:18px}.figGuide{padding:13px}}
