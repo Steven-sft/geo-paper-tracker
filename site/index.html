@@ -17,7 +17,7 @@
 <header><div class="wrap head">
 <a class="brand" href="./" aria-label="地研日报首页"><img src="mark.svg" width="38" height="38" alt="">GeoScope<span>地研日报</span></a>
 <nav id="nav" aria-label="导航"></nav>
-<label class="search"><i data-icon="search"></i><input type="search" placeholder="搜索论文、关键词或 DOI" aria-label="搜索论文、关键词或 DOI" id="q"><kbd>/</kbd></label>
+<label class="search"><i data-icon="search"></i><input type="search" placeholder="论文、期刊、DOI 或 arXiv 编号" aria-label="搜索论文、关键词或 DOI" id="q"><kbd>/</kbd></label>
 <button class="square" id="status" title="查看更新记录" aria-label="查看更新记录"><i data-icon="history"></i></button>
 </div></header>
 <section class="hero">
@@ -32,11 +32,11 @@
 <div class="toolbar"><button class="mobile" id="options"><i data-icon="sliders"></i>筛选</button><div id="modes"></div>
 <div class="tools">
 <label class="sort"><i data-icon="sort"></i><select id="sort" aria-label="论文排序">
-<option value="date">最新发表</option><option value="match">方向匹配优先</option><option value="data">含资源优先</option><option value="added">最近入库</option>
+<option value="date">最新发布</option><option value="analysis" selected>中文导读优先</option><option value="match">方向匹配优先</option><option value="data">含资源优先</option><option value="added">最近入库</option>
 </select><i data-icon="down"></i></label>
 <div class="view"><button class="square" id="list" title="列表视图" aria-label="列表视图"><i data-icon="list"></i></button><button class="square" id="grid" title="网格视图" aria-label="网格视图"><i data-icon="grid"></i></button></div>
 </div></div>
-<div id="hint" role="status"></div>
+<div id="quick" aria-label="快捷筛选"></div><div id="hint" role="status"></div>
 <div id="papers"></div>
 <div id="pager"></div>
 </section>

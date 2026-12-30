@@ -1,5 +1,8 @@
 """Only metadata and the public abstract go to the selected inference server."""
 import json
+import hashlib
+from collections import defaultdict
+from .catalog import CORE
 import os
 import re
 import time
@@ -40,7 +43,7 @@ def valid(data):
     return len(data["title"]) <= 56
 
 
-def infer(messages):
+def infer(messages, schema=SCHEMA):
     host = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     external = os.getenv("ANALYSIS_API_KEY")
     model = os.getenv("ANALYSIS_MODEL") or ("gpt-4.1-mini" if external else "qwen3.5:9b")
@@ -58,10 +61,12 @@ def infer(messages):
         response = requests.post(host + "/api/chat", timeout=(10, 420),
                                  json={"model": model, "stream": False, "think": False,
                                        "options": {"temperature": 0.2, "num_ctx": 6144, "num_predict": 1200},
-                                       "messages": messages, "format": SCHEMA})
+                                       "messages": messages, "format": schema})
         response.raise_for_status()
         answer = response.json()["message"]["content"]
     obj = json.loads(answer)
+    if schema is not SCHEMA:
+        return obj
     if not valid(obj):
         raise ValueError("Invalid model output")
     return {key: obj[key] for key in SCHEMA["required"]}
@@ -71,7 +76,8 @@ def risky(abstract, obj):
     claims = obj["title"] + obj["summary"] + obj["surprise"]
     reading = " ".join([*(obj.get(k, "") for k in FIELDS), *obj.get("steps", [])])
     return bool(
-        (re.search(r"\b(?:Gg|Tg|Pg|Gt|Mt)\b", abstract) and
+        (re.search(r"(?i)\b(?:1\s*km|kilometer-scale)\b",abstract) and "千公里" in reading)
+        or (re.search(r"\b(?:Gg|Tg|Pg|Gt|Mt)\b", abstract) and
          re.search(r"\d\s*(?:千|万|百万|千万|亿|十亿)?吨", reading))
         or (re.search(r"\bL\s*kg\s*[−⁻-]\s*[¹1]", abstract) and
             re.search(r"(?:产水|集水|取水)[量为达约可至\s]*[\d.]+\s*(?:千克|公斤|kg)", reading))
@@ -98,20 +104,42 @@ def generate(p):
 
 
 def priority(p):
-    return (p["date"], bool(p.get("links")), len(p["tags"]), p["doi"])
+    return (p["date"], bool(p.get("analysis")), bool(p.get("links")), len(p["tags"]), p["doi"])
+
+
+def balanced(papers):
+    """Keep large platforms from consuming the whole daily budget."""
+    buckets = defaultdict(list)
+    for p in papers:
+        buckets["core" if p["journal"] in CORE else p["journal"]].append(p)
+    def score(p):
+        focused = len(set(p["tags"]) & {"GIS", "测绘遥感", "空间分析"})
+        return (p["date"][:7], bool(focused), *priority(p), focused)
+    for group in buckets.values():
+        group.sort(key=score)
+    order = list(dict.fromkeys(["elsevier","arxiv","core","ieee","taylor","copernicus","nature",
+                                "wiley","earth","ess","egu","mdpi","springer","china",*sorted(buckets)]))
+    while any(buckets.values()):
+        for name in order:
+            for _ in range(2 if name in ("elsevier", "arxiv", "core") else 1):
+                if buckets[name]:
+                    yield buckets[name].pop()
 
 
 def verify_inference(rows):
     """Exercise the live model even when today's input has no unseen DOIs."""
     candidates = [p for p in rows if len(p.get("_abstract", "")) >= 140]
-    for p in candidates[:3]:
+    candidates.sort(key=lambda p: bool(p.get("analysis")))
+    for p in candidates[:4]:
         try:
             obj = generate(p)
         except (ValueError, KeyError, TypeError, IndexError):
             continue
         if not valid(obj) or not obj["relevant"]:
             continue
-        msg = (f"实时测试通过 · {p['doi']} · 发表 {p['date']} · {p['dateSource']} · "
+        if not p.get("analysis"):
+            p["analysis"] = {k: v for k, v in obj.items() if k != "relevant"}
+        msg = (f"实时测试通过 · {p['doi']} · 日期 {p['date']} · {p['dateSource']} · "
                f"本次模型新生成中文导读，含研究思路、反直觉之处和 {len(obj['steps'])} 条复现建议。")
         print(msg, flush=True)
         if os.getenv("GITHUB_STEP_SUMMARY"):
@@ -125,12 +153,13 @@ def enrich(papers, limit):
     errors = attempted = 0
     deadline = time.monotonic() + int(os.getenv("ANALYSIS_SECONDS", "3600"))
     candidates = [p for p in papers if p["tags"] and not p.get("analysis") and len(p.get("_abstract", "")) >= 140]
-    for p in sorted(candidates, key=priority, reverse=True):
+    for p in balanced(candidates):
         if attempted >= limit or errors >= 3 or time.monotonic() > deadline:
             break
         attempted += 1
         try:
-            cached = Path(".cache") / (p["doi"].split("/")[-1] + ".json")
+            identity = p["doi"] + "|" + p.get("version","") + "|" + p["_abstract"]
+            cached = Path(".cache") / ("review-" + hashlib.sha256(identity.encode()).hexdigest() + ".json")
             if cached.exists():
                 data = json.loads(cached.read_text(encoding="utf-8"))
                 if not valid(data) or (data["relevant"] and risky(p["_abstract"], data)):

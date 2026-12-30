@@ -140,6 +140,7 @@ class TestTracker(unittest.TestCase):
         self.assertFalse(valid({"summary": "https://example.org"}))
 
     @patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": ""})
+    @patch("tracker.__main__.build_outlines", new=lambda *args: None)
     @patch("sys.argv", ["tracker", "--resume"])
     @patch("tracker.__main__.resources")
     @patch("tracker.analysis.generate")

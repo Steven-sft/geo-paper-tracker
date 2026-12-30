@@ -38,5 +38,13 @@ REVIEWS = {
 
 
 def apply_review(paper):
+    if paper["doi"]=="10.1038/s41597-026-08861-1":
+        for key in ("title","summary","idea"):
+            if paper.get("analysis",{}).get(key):
+                paper["analysis"][key]=paper["analysis"][key].replace("千公里","1 公里")
+        if paper.get("outline"):
+            paper["outline"]["gap"]="地表模型需要统一的网格，但只保留占比最大的覆盖类型，会丢失网格内较小的植被和土地利用类型。"
+            for c in paper["outline"]["claims"]:
+                c["method"]=c["method"].replace("1公里全球地表参数","1 公里北美地表参数")
     if paper.get("analysis") and paper["doi"] in REVIEWS:
         paper["analysis"].update(REVIEWS[paper["doi"]])

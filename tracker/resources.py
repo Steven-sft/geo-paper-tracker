@@ -1,6 +1,9 @@
 """Find links in availability statements. Never use model-generated URLs."""
 import json
 import re
+from datetime import datetime, timezone
+from .catalog import CORE
+from .evidence import extract_doc, preprints
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
@@ -77,6 +80,7 @@ def extract(p, content, xml=True):
             p["_abstract"] = abstract.get_text(" ", strip=True)
             p["basis"] = "Europe PMC" if xml else "Nature"
     source = "Europe PMC" if xml else "Nature"
+    extract_doc(p, doc, source)
     found = False
     for head in doc.find_all("title" if xml else ["h2", "h3"]):
         heading = head.get_text(" ", strip=True).lower()
@@ -134,6 +138,8 @@ def datacite(rows):
                     d = str(ref.get("relatedIdentifier", "")).lower().removeprefix("https://doi.org/")
                     if d in by_doi and ref.get("relationType") in {"IsSupplementTo", "IsReferencedBy", "IsSourceOf", "IsPartOf", "IsDocumentedBy", "IsCitedBy"}:
                         add(by_doi[d], kind, item["id"], "DataCite", attr["titles"][0]["title"])
+            for d in dois:
+                by_doi[d]["checkedData"] = datetime.now(timezone.utc).date().isoformat()
         except (requests.RequestException, KeyError, IndexError, ValueError, TypeError):
             print("::warning::DataCite lookup incomplete", flush=True)
             break
@@ -152,18 +158,35 @@ def pmc_lookup(p):
 
 def resources(rows, max_pages=30):
     for p in rows:
+        # Only trust literal repository links, never infer a repository from a paper title.
+        abstract = p.get("_abstract","")
+        for url in URL.findall(abstract):
+            try:
+                host = urlparse(url).hostname
+            except ValueError:
+                continue
+            if host in {"github.com","gitlab.com","codeberg.org","huggingface.co"}:
+                add(p, "project", url, "公开摘要")
+            elif host in {"zenodo.org","figshare.com","datadryad.org","data.mendeley.com","osf.io","doi.pangaea.de"}:
+                add(p, "related", url, "公开摘要")
+        for doi in DOI.findall(abstract):
+            if DATA_REPOS.search(doi):
+                add(p,"related",doi.rstrip("."),"公开摘要")
         for key in ("is-supplemented-by", "has-part", "references"):
             for ref in p.get("_relations", {}).get(key, []):
                 val = ref.get("id", "")
                 if DATA_REPOS.search(val):
                     add(p, "related", val, "Crossref")
     with ThreadPoolExecutor(max_workers=3) as pool:
-        lookup = pool.submit(datacite, rows)
-        list(pool.map(pmc_lookup, [p for p in rows if p.get("pmc") and not p.get("statement")]))
+        ordered = sorted(rows,key=lambda p: p.get("checkedData",""))
+        lookup = pool.submit(datacite, ordered[:320])
+        arxiv = pool.submit(preprints, rows, min(15,max_pages))
+        list(pool.map(pmc_lookup, [p for p in rows if p.get("pmc") and not p.get("material")][:48]))
         lookup.result()
+        arxiv.result()
     # Serial public landing pages only. Stop on a site restriction or repeated service failure.
     import time
-    for p in [x for x in rows if not x.get("statement")][:max_pages]:
+    for p in [x for x in rows if not x.get("material") and (x["journal"] in CORE or x["journal"]=="nature") and x["doi"].startswith("10.1038/")][:max_pages]:
         try:
             page = get("https://www.nature.com/articles/" + p["doi"].split("/")[-1], timeout=16, tries=1)
             extract(p, page, xml=False)

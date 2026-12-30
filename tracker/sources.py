@@ -13,7 +13,7 @@ from .topics import JOURNALS
 
 CACHE = Path(".cache")
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/"
-SOURCES = ("Crossref", "Europe PMC", "OpenAlex")
+SOURCES = ("arXiv", "Crossref", "Europe PMC", "OpenAlex")
 
 
 def publication_date(value):
@@ -120,7 +120,7 @@ def collect(start, end):
     papers, health = {}, {}
     for j, (_, issn, prefix) in JOURNALS.items():
         health[j] = {}
-        for name, fetch in zip(SOURCES, (crossref, europe, openalex)):
+        for name, fetch in zip(("Crossref", "Europe PMC", "OpenAlex"), (crossref, europe, openalex)):
             count = 0
             try:
                 for doi, pub, title, abstract, pmc, relation in fetch(issn, start, end):
