@@ -3,6 +3,7 @@ on:
   schedule:
     - cron: '17 22 * * *'
     - cron: '47 1 * * *'
+    - cron: '35 4,10,16 * * *'
   workflow_dispatch:
     inputs:
       verify_live:
@@ -25,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     outputs:
-      installed: ${{ steps.install.outputs.installed }}
+      installed: ${{ steps.release.outputs.installed }}
       feed_hash: ${{ steps.digest.outputs.feed_hash }}
     permissions:
       contents: write
@@ -33,17 +34,17 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - name: Install verified multi-source release if present
-        id: install
-        if: hashFiles('geo-expansion.zip') != ''
+      - name: Apply the verified release once
+        id: release
+        if: hashFiles('geoscope-readings.zip') != ''
         run: |
-          echo 'bead120dfdc34a02e56779c37ad79f9711f118c513ba54a2ba5eb54d8215ff9b  geo-expansion.zip' | sha256sum -c -
-          unzip -oq geo-expansion.zip
+          echo '599af544fa4485063f90867f2fa0d209ec6a3b04fcf889a9b99218e57a41cac3  geoscope-readings.zip' | sha256sum -c -
+          unzip -oq geoscope-readings.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git rm geo-expansion.zip
-          git add README.md requirements.txt scripts site tests tracker
-          git commit -m "Add multi-source tracking, article figures, appendix notes and claim maps"
+          git rm geoscope-readings.zip
+          git add README.md scripts site tests tracker
+          git commit -m "Prioritize newest articles, backfill the archive and explain every accessible figure"
           git push origin HEAD:main
           echo "installed=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v6
@@ -66,32 +67,34 @@ jobs:
           CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
           VERIFY_LIVE: ${{ inputs.verify_live }}
         run: |
-          opts=(--limit 24)
-          if [ "${{ github.event.schedule }}" = "47 1 * * *" ]; then
-            if python -c 'from tracker.__main__ import TZ, datetime, load_index; d=load_index(); exit(0 if d["updated"][:10]==datetime.now(TZ).date().isoformat() and d["health"].get("complete") else 1)'; then
-              echo "The primary scan has completed today."
-              exit 0
-            fi
-            opts+=(--retry-missing)
-          fi
+          event="${{ github.event_name }}"
+          schedule="${{ github.event.schedule }}"
+          model=true
           if [ -z "$ANALYSIS_API_KEY" ]; then
             export ANALYSIS_MODEL="${ANALYSIS_MODEL:-qwen3:4b}"
-            bash scripts/runner-model.sh || echo "::warning::Local model unavailable. Keep earlier readings and update the index."
+            bash scripts/runner-model.sh || model=false
           fi
-          if [ "$VERIFY_LIVE" = "true" ]; then opts=(--limit 0 --verify-live); fi
-          python -u -m tracker "${opts[@]}"
+          if [ "$VERIFY_LIVE" = "true" ]; then
+            python -u -m tracker --limit 0 --verify-live
+          elif [ "$event" = "workflow_dispatch" ] || [ "$schedule" = "17 22 * * *" ]; then
+            python -u -m tracker --limit 0
+          elif [ "$schedule" = "47 1 * * *" ]; then
+            python -u -m tracker --limit 0 --retry-missing
+          fi
+          if [ "$model" = true ]; then
+            python -u -m tracker.backfill --limit 160 --seconds 1800
+          else
+            echo "::warning::Model unavailable. All unfinished papers stay in the queue."
+          fi
           python -m unittest discover -s tests
           node --check site/feed.js
-      - name: Save public index only
+      - name: Merge concurrent readings and fast-forward the public index
         if: github.event_name != 'push'
+        run: python -u -m tracker.publisher
+      - name: Validate the final public index
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site/feed.js
-          if ! git diff --cached --quiet; then
-            git commit -m "Update paper index $(date -u +%F)"
-            git push origin "HEAD:${{ github.event.repository.default_branch }}"
-          fi
+          node --check site/feed.js
+          python -c 'from tracker.publisher import checked, INDEX; from tracker.backfill import progress; data=checked(INDEX.read_bytes()); assert data["progress"]==progress(data["papers"],data["progress"]["refreshed"]); print(data["progress"])'
       - id: digest
         name: Record the published index checksum
         run: echo "feed_hash=$(sha256sum site/feed.js | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
@@ -137,11 +140,12 @@ jobs:
           assert rows and all(date.fromisoformat(p["date"]) and p["dateSource"] for p in rows)
           print(f"Verified {base} | {len(rows)} papers | {data['updated']}")
           PY
-  live_check:
+
+  verify_queue:
     if: needs.update.outputs.installed == 'true'
     needs: [update, deploy]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 28
     permissions:
       contents: read
     steps:
@@ -154,13 +158,20 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Test live discovery, new readings and structured evidence
+      - name: Check real DOI recovery and reading generation on the cloud runner
         env:
           ANALYSIS_MODEL: qwen3:4b
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
         run: |
           bash scripts/runner-model.sh
-          python -u -m tracker --limit 0 --verify-live --pages 0
-          python -m unittest discover -s tests
+          python -u -m tracker.backfill --seconds 660 --limit 6
           node --check site/feed.js
+          python - <<'PY'
+          import subprocess
+          from tracker.publisher import checked, INDEX
+          old=checked(subprocess.check_output(["git","show","HEAD:site/feed.js"]))["progress"]
+          new=checked(INDEX.read_bytes())["progress"]
+          print(old, new)
+          assert new["complete"]>old["complete"] or new["explained"]>old["explained"]
+          PY
