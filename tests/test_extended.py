@@ -7,9 +7,10 @@ import requests
 
 from tracker.__main__ import main, merge, TZ
 from tracker.analysis import balanced
-from tracker.discovery import arxiv_search, window
+from tracker.discovery import arxiv_search, window, alternate_topics
 from tracker.extended import normalize, collect, prune_versions
-from tracker.sciencedirect import attach_pages
+from tracker.sciencedirect import attach_pages, crossref_pii
+import json
 
 START, END = "2026-03-01", "2026-03-31"
 TITLE = "Remote sensing of ice sheets in Greenland"
@@ -54,6 +55,26 @@ class DiscoveryTests(TestCase):
         for entry in (dict(ENTRY,published=None,**{"published-online":{"date-parts":[[2026,3]]}}),
                       dict(ENTRY,title=["Issue Information"]),dict(ENTRY,DOI='10.1234/bad"href')):
             self.assertIsNone(normalize("Crossref",entry,START,END))
+
+    @patch("tracker.sciencedirect.get")
+    def test_elsevier_pii_does_not_change_date(self,get):
+        p = normalize("Crossref",ENTRY,START,END)
+        ident="S0034425726100234"
+        record={"DOI":DOI,"ISSN":["0034-4257"],"alternative-id":[ident],
+                "resource":{"primary":{"URL":"https://linkinghub.elsevier.com/retrieve/pii/"+ident}}}
+        get.return_value=json.dumps({"message":{"items":[record],"total-results":1}})
+        self.assertEqual(crossref_pii([p]),1)
+        self.assertEqual((p["date"],p["pii"]),("2026-03-25",ident))
+        record["alternative-id"]=["other"]
+        get.return_value=json.dumps({"message":{"items":[record],"total-results":1}})
+        self.assertEqual(crossref_pii([normalize("Crossref",ENTRY,START,END)]),0)
+
+    @patch("tracker.discovery.TERMS",["remote sensing"])
+    @patch("tracker.discovery.time.sleep")
+    @patch("tracker.discovery.get")
+    def test_fallback_search_requires_title_phrase(self,get,_):
+        get.return_value=json.dumps({"message":{"items":[ENTRY,dict(ENTRY,title=["Remote work"])]}})
+        self.assertEqual(list(alternate_topics(START,END,0)),[ENTRY])
 
     def test_versions(self):
         rows = {x:{} for x in ("10.20944/preprints202603.1.v1","10.20944/preprints202603.1.v10",DOI)}
