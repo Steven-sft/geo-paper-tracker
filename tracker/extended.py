@@ -8,7 +8,7 @@ from xml.etree.ElementTree import ParseError
 import requests
 
 from .catalog import ALIASES, CATALOG, CORE, GROUPS, PREPRINTS, REPOSITORIES
-from .discovery import searches, window
+from .discovery import searches, window, alternate_topics
 from .sources import collect as core_collect, plain, publication_date, set_publication
 from .topics import classify, JOURNALS
 
@@ -218,6 +218,16 @@ def collect(start, end, *, prepared=None):
     health["expanded"] = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
         for group, counts in pool.map(worker,groups):
+            health["expanded"].update(counts)
+            for p in group.values():
+                combine(core,p)
+    # A failed keyword batch should not be confused with a successful empty search.
+    # Wait for regular Crossref searches to finish before issuing additional requests.
+    if prepared is None:
+        retries = [i for i in range(2) if health["expanded"].get(f"OpenAlex · 专题检索 {i+1}", 0) is None]
+        if retries:
+            groups["Crossref"] = [(f"专题补检 {i+1}",alternate_topics(min_day,end,i)) for i in retries]
+            group, counts = worker("Crossref")
             health["expanded"].update(counts)
             for p in group.values():
                 combine(core,p)

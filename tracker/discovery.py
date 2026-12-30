@@ -101,6 +101,22 @@ def epmc_search(start, end):
     print("::warning::Europe PMC pagination limit reached")
 
 
+def alternate_topics(start, end, batch):
+    """When title search is unavailable, look for exact topic phrases in Crossref results."""
+    for word in TERMS[batch*13:(batch+1)*13]:
+        args = {"query.title":word,"rows":100,
+                "filter":f"from-pub-date:{start},until-pub-date:{end},type:journal-article,type:proceedings-article,type:posted-content",
+                "select":"DOI,title,ISSN,container-title,publisher,published-online,published,abstract,type,relation"}
+        if os.getenv("CROSSREF_MAILTO"):
+            args["mailto"]=os.environ["CROSSREF_MAILTO"]
+        page=json.loads(get("https://api.crossref.org/works",args,timeout=20,tries=2))["message"]
+        phrase = re.compile(r"\b"+re.escape(word).replace(r"\ ",r"[\s-]+")+r"s?\b",re.I)
+        for item in page["items"]:
+            if phrase.search(plain((item.get("title") or [""])[0])):
+                yield item
+        time.sleep(1)
+
+
 def searches(start, end):
     start = window(start, end)
     ids = list(CATALOG)
