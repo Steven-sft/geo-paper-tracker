@@ -269,7 +269,7 @@ function visualEvidence(p){
  '</section><section id="appendix"><h3>'+icon('book')+'附录与补充材料</h3>'+
  (app?'<p class="note">以下为模型根据 '+app.sampled+(app.pdf?' 个有文字的 PDF 页面节选':' 个文内附录节选')+' 归纳的重点。图像、公式和未读取的页面需对照原件。</p>'+
  app.items.map(it=>'<div class="appRow">'+external(app.pdf?app.pdf+'#page='+it.n:files.filter(f=>f.inline)[it.n-1]?.url||link,app.pdf?'第 '+it.n+' 页':'附录 '+it.n)+'<span>'+esc(it.content)+'</span></div>').join(''):
- files.length?'<p>已识别附件目录，暂未得到可靠的内容摘要。</p>':'<p>暂未取得可读的附录目录，无法判断作者是否提供了附件。'+external(link,'核查原文')+'</p>')+
+ files.length?'<p>已找到附件或文内附录，下方可直接核对原件。内容摘要尚未完成。</p>':'<p>暂未取得可读的附录目录，无法判断作者是否提供了附件。'+external(link,'核查原文')+'</p>')+
  (files.length?'<details open><summary>原文附件与附录 · '+files.length+' 项</summary>'+files.map(f=>'<div class="fileRow">'+external(f.url,f.name||'附件')+(f.pages?' · PDF 共 '+f.pages+' 页':'')+'</div>').join('')+'</details>':'')+'</section>'
 }
 function contents(p){
@@ -336,7 +336,7 @@ function info(){
  const sd=feed.health.scienceDirect
  openPanel(`<h2 id="dialogtitle">更新与来源</h2><p>北京时间 ${date} ${checked} 检查，本轮新入库 ${feed.added} 条。累计 ${papers.length} 条，其中 ${papers.filter(isPre).length} 篇预印本，${papers.filter(p=>p.analysis).length} 篇含中文导读，${papers.filter(p=>p.outline).length} 篇有逐条论点，${papers.filter(hasFigures).length} 篇有原图，${papers.filter(p=>p.appendix).length} 篇有附录导读。</p>
  <section><h3>新增期刊与专题检索</h3><p>${feed.expandedStart||feed.start} 至 ${date}，按 ${feed.catalogSize||0} 个期刊 ISSN 和跨刊关键词查询。下表是各批合并前的记录数，部分来源可能重叠。没有返回数据的来源保留历史记录。</p>
- ${sd?'<p>ScienceDirect 检查了 '+sd.feeds+' 个订阅源，本轮新增 '+sd.matched+' 个原文入口，'+sd.failed+' 个订阅源未返回。</p>':''}
+ ${sd?'<p>ScienceDirect 原文链接通过 Crossref 文章编号或订阅源匹配。本轮新增 '+sd.matched+' 个入口，其中 '+(sd.crossrefVerified??sd.crossref??0)+' 个经 Crossref 编号核验。读取了 '+sd.feeds+' 个订阅源，'+sd.failed+' 个未返回。</p>':''}
  <table><thead><tr><th>来源与查询</th><th>结果</th></tr></thead><tbody>${extended}</tbody></table>
  <h3>原四刊 · ${feed.start} 至 ${date}</h3>
  <table><thead><tr><th>期刊</th><th>Crossref</th><th>Europe PMC</th><th>OpenAlex</th></tr></thead><tbody>${table}</tbody></table>

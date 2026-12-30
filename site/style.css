@@ -331,8 +331,8 @@ nav svg{width:16px}
 .point p b{font-size:13px;color:#22736b;margin-right:10px}
 .tree{margin:10px 0 18px;font-size:14px;line-height:1.65}
 .tree strong{display:block;color:white;background:#145b53;padding:12px 15px;border-radius:10px}
-.tree>div{margin-left:18px;padding-left:20px;position:relative;display:grid;gap:10px;padding-top:12px}
-.tree button{border:1px solid #d4e5df;background:#f5f9f7;border-radius:9px;padding:10px 14px;text-align:left;position:relative;color:#2f4946;line-height:1.7}
+.tree>div{margin-left:18px;padding-left:20px;position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding-top:12px}
+.tree button{display:block;min-width:0;width:100%;white-space:normal;overflow-wrap:anywhere;border:1px solid #d4e5df;background:#f5f9f7;border-radius:9px;padding:10px 14px;text-align:left;position:relative;color:#2f4946;line-height:1.7}
 .tree button:before{content:"";position:absolute;left:-21px;top:-14px;height:calc(50% + 14px);width:20px;border:solid #85b7aa;border-width:0 0 1px 1px;border-radius:0 0 0 7px}
 .tree button:not(:last-child):after{content:"";position:absolute;left:-21px;top:45%;bottom:-1px;border-left:1px solid #85b7aa}
 .tree button b{display:block;font-size:12px;color:#0c7667;letter-spacing:.03em}
