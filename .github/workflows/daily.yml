@@ -2,10 +2,11 @@ name: 每日采集与发布
 on:
   schedule:
     - cron: '17 22 * * *'
+    - cron: '47 1 * * *'
   workflow_dispatch:
     inputs:
       verify_live:
-        description: "重新查询四刊并用真实摘要测试模型，保留已有导读"
+        description: "实时查询多来源，用 Elsevier 和 arXiv 论文验证模型"
         type: boolean
         default: false
   push:
@@ -24,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     outputs:
+      installed: ${{ steps.install.outputs.installed }}
       feed_hash: ${{ steps.digest.outputs.feed_hash }}
     permissions:
       contents: write
@@ -31,17 +33,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - name: Import verified project archive on the first web upload
-        if: hashFiles('geo-source.zip') != ''
+      - name: Install verified multi-source release if present
+        id: install
+        if: hashFiles('geo-expansion.zip') != ''
         run: |
-          echo '6491fcb072733ce974e19d2ba5bbeaf38d27fd59aaf920faff1d50107806ffe8  geo-source.zip' | sha256sum -c -
-          unzip -nq geo-source.zip
+          echo 'bead120dfdc34a02e56779c37ad79f9711f118c513ba54a2ba5eb54d8215ff9b  geo-expansion.zip' | sha256sum -c -
+          unzip -oq geo-expansion.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git rm geo-source.zip
-          git add .gitattributes .gitignore README.md requirements.txt scripts site tests tracker *.cmd
-          git commit -m "Install GeoScope application and first public index"
+          git rm geo-expansion.zip
+          git add README.md requirements.txt scripts site tests tracker
+          git commit -m "Add multi-source tracking, article figures, appendix notes and claim maps"
           git push origin HEAD:main
+          echo "installed=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -62,12 +66,19 @@ jobs:
           CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
           VERIFY_LIVE: ${{ inputs.verify_live }}
         run: |
+          opts=(--limit 24)
+          if [ "${{ github.event.schedule }}" = "47 1 * * *" ]; then
+            if python -c 'from tracker.__main__ import TZ, datetime, load_index; d=load_index(); exit(0 if d["updated"][:10]==datetime.now(TZ).date().isoformat() and d["health"].get("complete") else 1)'; then
+              echo "The primary scan has completed today."
+              exit 0
+            fi
+            opts+=(--retry-missing)
+          fi
           if [ -z "$ANALYSIS_API_KEY" ]; then
             export ANALYSIS_MODEL="${ANALYSIS_MODEL:-qwen3:4b}"
             bash scripts/runner-model.sh || echo "::warning::Local model unavailable. Keep earlier readings and update the index."
           fi
-          opts=(--limit 24)
-          if [ "$VERIFY_LIVE" = "true" ]; then opts+=(--verify-live); fi
+          if [ "$VERIFY_LIVE" = "true" ]; then opts=(--limit 0 --verify-live); fi
           python -u -m tracker "${opts[@]}"
           python -m unittest discover -s tests
           node --check site/feed.js
@@ -126,3 +137,30 @@ jobs:
           assert rows and all(date.fromisoformat(p["date"]) and p["dateSource"] for p in rows)
           print(f"Verified {base} | {len(rows)} papers | {data['updated']}")
           PY
+  live_check:
+    if: needs.update.outputs.installed == 'true'
+    needs: [update, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Test live discovery, new readings and structured evidence
+        env:
+          ANALYSIS_MODEL: qwen3:4b
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+        run: |
+          bash scripts/runner-model.sh
+          python -u -m tracker --limit 0 --verify-live --pages 0
+          python -m unittest discover -s tests
+          node --check site/feed.js
